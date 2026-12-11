@@ -12,7 +12,8 @@ public final class ManaGadgetsTestMod {
     public static final String ID = "managadgets_test";
 
     public ManaGadgetsTestMod() {
-        if (FMLEnvironment.dist.isClient() && Files.exists(FMLPaths.GAMEDIR.get().resolve("hiddentest.properties"))) {
+        if (FMLEnvironment.dist.isClient() && System.getenv("HIDDENTEST_JOIN") == null
+                && System.getenv("HIDDENTEST_LOADWORLD") == null && Files.exists(FMLPaths.GAMEDIR.get().resolve("hiddentest.properties"))) {
             ClientCheck.arm();
         }
     }

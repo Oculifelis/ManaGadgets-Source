@@ -67,6 +67,12 @@ environment.with {
             gameDirectory = file(project.findProperty('clientDir') ?: "${runRoot}/client")
             jvmArgument '-Xmx3G'
         }
+        server {
+            server()
+            gameDirectory = file("${runRoot}/server")
+            programArgument "--nogui"
+            jvmArgument "-Xmx3G"
+        }
         gameTestServer {
             type = 'gameTestServer'
             gameDirectory = file("${runRoot}/gametest")
@@ -84,6 +90,7 @@ if (!classic) {
     neoForge.addModdingDependenciesTo(sourceSets.gametest)
     // -PclientTest also loads the test mod in the client, for tools/run_hidden_client.sh.
     neoForge.runs.client.loadedMods = project.hasProperty('clientTest') ? [neoForge.mods.managadgets, neoForge.mods.managadgets_test] : [neoForge.mods.managadgets]
+    neoForge.runs.server.loadedMods = project.hasProperty('releaseJar') ? [neoForge.mods.managadgets_test] : [neoForge.mods.managadgets]
     if (project.hasProperty('releaseJar')) {
         // Exercise the packaged mod with the same fixtures used for development.
         def archive = file(project.property('releaseJar'))
@@ -100,6 +107,7 @@ if (!classic) {
         if (!archive.isFile()) throw new GradleException("Release jar missing: ${archive}")
         repositories { flatDir { dirs archive.parentFile } }
         legacyForge.runs.gameTestServer.loadedMods = [legacyForge.mods.managadgets_test]
+        legacyForge.runs.server.loadedMods = [legacyForge.mods.managadgets_test]
         legacyForge.runs.client.loadedMods = [legacyForge.mods.managadgets_test]
     }
 }
@@ -136,6 +144,12 @@ if (classic) {
         if (project.hasProperty('releaseJar')) from file(project.property('releaseJar'))
         into file("${runRoot}/gametest/mods")
     }
+    tasks.register('stageServerMods', Copy) {
+        from neoRunMods.files
+        if (project.hasProperty('releaseJar')) from file(project.property('releaseJar'))
+        into file("${runRoot}/server/mods")
+    }
+    tasks.matching { it.name == 'runServer' }.configureEach { dependsOn 'stageServerMods' }
     tasks.register('stageClientMods', Copy) {
         from neoRunMods.files
         if (project.hasProperty('releaseJar')) from file(project.property('releaseJar'))
