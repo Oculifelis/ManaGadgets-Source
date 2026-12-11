@@ -2,13 +2,15 @@ package dev.oculifelis.managadgets;
 
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.fml.loading.FMLEnvironment;
-import net.neoforged.neoforge.capabilities.ItemCapability;
-import vazkii.botania.api.mana.ManaItem;
-import vazkii.botania.api.neoforge.BotaniaNeoForgeCapabilities;
+import net.neoforged.fml.ModList;
+import java.nio.file.Files;
 
 /** The few things that differ between Forge 1.20.1 and NeoForge 1.21.1. */
 public final class Platform {
-    private static ItemCapability<ManaItem, Void> manaItemCap;
+    // Both implementations register as botania. Detect the API in the loaded mod file.
+    static final boolean REVIVED = Files.exists(ModList.get().getModFileById("botania").getFile()
+            .findResource("velrondevs/botania/api/mana/ManaItemHandler.class"));
+    static final ManaSource MANA = REVIVED ? new RevivedMana() : SnapshotMana.create();
 
     private Platform() {
     }
@@ -21,10 +23,10 @@ public final class Platform {
         return ManaGadgetsConfig.manaPerFe();
     }
 
-    public static ManaItem manaItem(ItemStack stack) {
-        if (stack.isEmpty()) return null;
-        if (manaItemCap == null) manaItemCap = BotaniaNeoForgeCapabilities.getItemApiLookupById(ManaItem.LOOKUP);
-        return stack.getCapability(manaItemCap);
+    public static boolean tryPayFe(ItemStack gadget, int cost) {
+        var battery = gadget.getCapability(net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.ITEM);
+        return battery != null && battery.extractEnergy(cost, true) == cost
+                && battery.extractEnergy(cost, false) == cost;
     }
 
     public static boolean isClient() {

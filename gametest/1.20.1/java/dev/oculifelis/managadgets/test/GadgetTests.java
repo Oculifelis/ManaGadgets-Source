@@ -161,6 +161,40 @@ public final class GadgetTests {
         helper.succeed();
     }
 
+    @GameTest(template = "arena", batch = "partialBalances")
+    public static void partialBalancesCannotQueueWork(GameTestHelper helper) {
+        try {
+            ManaGadgetsConfig.forceMode(Mode.MANA_FIRST);
+            ServerPlayer player = survivalPlayer(helper);
+            ItemStack gadget = gadget();
+            int cost = BuildingUtils.getEnergyCost(gadget);
+            ItemStack tablet = new ItemStack(item("botania", "mana_tablet"));
+            Platform.manaItem(tablet).addMana(cost - 1);
+            player.getInventory().setItem(1, tablet);
+            fe(gadget).receiveEnergy(1, false);
+            helper.assertFalse(build(helper, player, gadget), "unpaid block reached the Building Gadgets queue");
+            helper.assertTrue(mana(tablet) == cost - 1 && fe(gadget).getEnergyStored() == 1,
+                    "rejected build debited a partial balance");
+
+            // Also exercise the queue boundary when affordability changes before the actual debit.
+            UUID attempt = UUID.randomUUID();
+            dev.oculifelis.managadgets.GadgetUser.push(player);
+            try {
+                BuildingUtils.useEnergy(gadget);
+                ServerTickHandler.addToMap(attempt, new StatePos(Blocks.STONE.defaultBlockState(), BlockPos.ZERO),
+                        helper.getLevel(), (byte) 0, player, false, false, gadget,
+                        com.direwolf20.buildinggadgets2.common.events.ServerBuildList.BuildType.BUILD, false, BlockPos.ZERO);
+                helper.assertFalse(ServerTickHandler.buildMap.containsKey(attempt), "a failed debit reached the queue");
+            } finally {
+                ServerTickHandler.buildMap.remove(attempt);
+                dev.oculifelis.managadgets.GadgetUser.pop();
+            }
+        } finally {
+            ManaGadgetsConfig.forceMode(null);
+        }
+        helper.succeed();
+    }
+
     /** Mana-only gadgets refuse FE from chargers; FE-only gadgets take it. */
     @GameTest(template = "arena", batch = "chargingFollowsMode")
     public static void chargingFollowsMode(GameTestHelper helper) {

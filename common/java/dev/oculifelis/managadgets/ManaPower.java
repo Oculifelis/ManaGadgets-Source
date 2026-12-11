@@ -2,8 +2,6 @@ package dev.oculifelis.managadgets;
 
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import vazkii.botania.api.mana.ManaItem;
-import vazkii.botania.api.mana.ManaItemHandler;
 
 /** Turns the player's carried mana into the FE numbers Building Gadgets works with. */
 public final class ManaPower {
@@ -15,35 +13,26 @@ public final class ManaPower {
         Mode mode = Platform.mode();
         if (mode == Mode.FE_ONLY || player == null) return feStored;
         int fromMana = toFe(availableMana(gadget, player), Platform.manaPerFe());
-        return mode == Mode.MANA_ONLY ? fromMana : saturatingAdd(feStored, fromMana);
+        return mode == Mode.MANA_ONLY ? fromMana : Math.max(feStored, fromMana);
     }
 
-    /** Pays one use of the gadget in mana. Returns false when the FE battery should pay instead. */
+    /** Commits one full payment from the preferred source, without combining balances. */
     public static boolean pay(ItemStack gadget, Player player, int feCost) {
         Mode mode = Platform.mode();
         if (mode == Mode.FE_ONLY || player == null) return false;
         int mana = toMana(feCost, Platform.manaPerFe());
         if (mana <= 0) return true;
-        boolean paid = ManaItemHandler.instance().requestManaExact(gadget, player, mana, true);
-        return paid || mode == Mode.MANA_ONLY;
+        boolean paid = Platform.MANA.pay(gadget, player, mana);
+        return paid || (mode == Mode.MANA_FIRST && Platform.tryPayFe(gadget, feCost));
     }
 
     public static int availableMana(ItemStack gadget, Player player) {
-        return ManaItemHandler.instance().requestMana(gadget, player, Integer.MAX_VALUE, false);
+        return Platform.MANA.available(gadget, player);
     }
 
     /** Mana capacity of everything the player carries that gadgets can draw on. */
     public static long carriedCapacity(Player player) {
-        long max = 0;
-        ManaItemHandler handler = ManaItemHandler.instance();
-        for (ItemStack stack : handler.getManaItems(player)) max += capacity(stack);
-        for (ItemStack stack : handler.getManaAccesories(player)) max += capacity(stack);
-        return max;
-    }
-
-    private static int capacity(ItemStack stack) {
-        ManaItem item = Platform.manaItem(stack);
-        return item == null ? 0 : Math.max(0, item.getMaxMana());
+        return Platform.MANA.capacity(player);
     }
 
     static int toFe(long mana, double manaPerFe) {
@@ -58,8 +47,4 @@ public final class ManaPower {
         return mana >= Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) mana;
     }
 
-    private static int saturatingAdd(int a, int b) {
-        long sum = (long) a + b;
-        return sum >= Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) sum;
-    }
 }

@@ -7,6 +7,14 @@ plugins {
 ext.mcTarget = providers.gradleProperty('mcTarget').getOrElse('1.21.1')
 if (!(mcTarget in ['1.20.1', '1.21.1'])) throw new GradleException("Unsupported target ${mcTarget}")
 ext.classic = mcTarget == '1.20.1'
+def revived = !classic && providers.gradleProperty('botaniaRuntime').getOrElse('revived') == 'revived'
+def runRoot = classic || !revived ? "runs/${mcTarget}" : "runs/${mcTarget}/revived"
+if (!classic && project.hasProperty('releaseJar')) runRoot += "/release-${mod_version}"
+def neoRunMods = fileTree("libs/${mcTarget}") {
+    include 'buildinggadgets2-*.jar', 'curios-*.jar'
+    if (revived) include 'revived/*.jar'
+    else include 'botania-*.jar', 'Patchouli-*.jar'
+}
 apply plugin: classic ? 'net.neoforged.moddev.legacyforge' : 'net.neoforged.moddev'
 
 version = "${mod_version}+${mcTarget}"
@@ -56,12 +64,12 @@ environment.with {
     runs {
         client {
             client()
-            gameDirectory = file("runs/${mcTarget}/client")
+            gameDirectory = file("${runRoot}/client")
             jvmArgument '-Xmx3G'
         }
         gameTestServer {
             type = 'gameTestServer'
-            gameDirectory = file("runs/${mcTarget}/gametest")
+            gameDirectory = file("${runRoot}/gametest")
             systemProperty "${classic ? 'forge' : 'neoforge'}.enabledGameTestNamespaces", 'managadgets_test'
             jvmArgument '-Xmx3G'
         }
@@ -76,7 +84,15 @@ if (!classic) {
     neoForge.addModdingDependenciesTo(sourceSets.gametest)
     // -PclientTest also loads the test mod in the client, for tools/run_hidden_client.sh.
     neoForge.runs.client.loadedMods = project.hasProperty('clientTest') ? [neoForge.mods.managadgets, neoForge.mods.managadgets_test] : [neoForge.mods.managadgets]
-    neoForge.runs.gameTestServer.loadedMods = [neoForge.mods.managadgets, neoForge.mods.managadgets_test]
+    if (project.hasProperty('releaseJar')) {
+        // Exercise the packaged mod with the same fixtures used for development.
+        def archive = file(project.property('releaseJar'))
+        if (!archive.isFile()) throw new GradleException("Release jar missing: ${archive}")
+        neoForge.runs.gameTestServer.loadedMods = [neoForge.mods.managadgets_test]
+        neoForge.runs.client.loadedMods = project.hasProperty('clientTest') ? [neoForge.mods.managadgets_test] : []
+    } else {
+        neoForge.runs.gameTestServer.loadedMods = [neoForge.mods.managadgets, neoForge.mods.managadgets_test]
+    }
 } else {
     legacyForge.addModdingDependenciesTo(sourceSets.gametest)
 }
@@ -93,6 +109,7 @@ dependencies {
     } else {
         compileOnly lib('buildinggadgets2-*.jar')
         compileOnly lib('botania-*.jar')
+        compileOnly files(fileTree("libs/${mcTarget}/revived") { include '*.jar'; exclude 'Patchouli-*.jar' })
     }
 }
 if (classic) {
@@ -104,13 +121,22 @@ if (classic) {
     configurations.gametestCompileOnly.extendsFrom configurations.compileOnly
     // NeoForge dev runs load the real mod jars from each run's mods folder.
     tasks.register('stageRunMods', Copy) {
-        from fileTree("libs/${mcTarget}") { include '*.jar' }
-        into file("runs/${mcTarget}/gametest/mods")
+        from neoRunMods.files
+        if (project.hasProperty('releaseJar')) from file(project.property('releaseJar'))
+        into file("${runRoot}/gametest/mods")
     }
     tasks.register('stageClientMods', Copy) {
-        from fileTree("libs/${mcTarget}") { include '*.jar' }
-        into file("runs/${mcTarget}/client/mods")
+        from neoRunMods.files
+        if (project.hasProperty('releaseJar')) from file(project.property('releaseJar'))
+        into file("${runRoot}/client/mods")
     }
     tasks.matching { it.name == 'runGameTestServer' }.configureEach { dependsOn 'stageRunMods' }
     tasks.matching { it.name == 'runClient' }.configureEach { dependsOn 'stageClientMods' }
+}
+
+// Release jar name, the same format for every mod and MC version: <modid>-<mc>-<version>.jar
+afterEvaluate {
+    def releaseVersion = project.version.toString().replaceFirst(/\+(?:mc)?\d+(?:\.\d+)*/, '').replaceFirst(/-(?:neoforge|forge|fabric)$/, '')
+    def releaseJar = ['remapJar', 'reobfJar', 'jar'].collect { tasks.findByName(it) }.find { it instanceof AbstractArchiveTask }
+    if (releaseJar != null) releaseJar.archiveFileName.set("managadgets-${mcTarget}-${releaseVersion}.jar")
 }

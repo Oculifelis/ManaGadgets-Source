@@ -8,23 +8,42 @@ import net.minecraft.world.entity.player.Player;
  * methods that do have the player (build, exchange, remove, cut, undo, the previews) push it here while they run.
  */
 public final class GadgetUser {
-    private static final ThreadLocal<ArrayDeque<Player>> STACK = ThreadLocal.withInitial(ArrayDeque::new);
+    private static final class Use {
+        final Player player;
+        boolean paymentFailed;
+
+        Use(Player player) { this.player = player; }
+    }
+
+    private static final ThreadLocal<ArrayDeque<Use>> STACK = ThreadLocal.withInitial(ArrayDeque::new);
 
     private GadgetUser() {
     }
 
     public static void push(Player player) {
-        ArrayDeque<Player> stack = STACK.get();
+        ArrayDeque<Use> stack = STACK.get();
         if (stack.size() > 16) stack.clear(); // something threw past a pop; start clean
-        stack.push(player);
+        stack.push(new Use(player));
     }
 
     public static void pop() {
-        ArrayDeque<Player> stack = STACK.get();
+        ArrayDeque<Use> stack = STACK.get();
         if (!stack.isEmpty()) stack.pop();
     }
 
     public static Player current() {
-        return STACK.get().peek();
+        Use use = STACK.get().peek();
+        return use == null ? null : use.player;
+    }
+
+    public static void recordPayment(boolean paid) {
+        STACK.get().element().paymentFailed = !paid;
+    }
+
+    public static boolean rejectUnpaidWork() {
+        Use use = STACK.get().peek();
+        if (use == null || !use.paymentFailed) return false;
+        use.paymentFailed = false;
+        return true;
     }
 }

@@ -6,7 +6,6 @@ import com.direwolf20.buildinggadgets2.util.datatypes.StatePos;
 import com.mojang.authlib.GameProfile;
 import dev.oculifelis.managadgets.ManaGadgetsConfig;
 import dev.oculifelis.managadgets.Mode;
-import dev.oculifelis.managadgets.Platform;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
@@ -23,7 +22,7 @@ import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.energy.IEnergyStorage;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
-import vazkii.botania.api.mana.ManaItem;
+import dev.oculifelis.managadgets.ManaDisplay;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -62,13 +61,21 @@ public final class GadgetTests {
 
     static ItemStack fullTablet() {
         ItemStack tablet = new ItemStack(item("botania", "mana_tablet"));
-        ManaItem mana = Platform.manaItem(tablet);
-        mana.addMana(mana.getMaxMana());
+        addMana(tablet, 500_000);
         return tablet;
     }
 
     static int mana(ItemStack tablet) {
-        return Platform.manaItem(tablet).getMana();
+        return revived() ? RevivedChecks.mana(tablet).getMana() : SnapshotChecks.mana(tablet).getMana();
+    }
+
+    static boolean revived() {
+        return BuiltInRegistries.ITEM.containsKey(ResourceLocation.fromNamespaceAndPath("botania", "rune_earth"));
+    }
+
+    static void addMana(ItemStack tablet, int amount) {
+        if (revived()) RevivedChecks.mana(tablet).addMana(amount);
+        else SnapshotChecks.mana(tablet).addMana(amount);
     }
 
     /** Asks Building Gadgets to build one stone; true when it passed the energy check and queued the block. */
@@ -95,6 +102,8 @@ public final class GadgetTests {
             helper.assertTrue(fe(gadget).getEnergyStored() == 0, "gadget should start with no FE");
             int cost = BuildingUtils.getEnergyCost(gadget);
             helper.assertTrue(build(helper, player, gadget), "gadget refused to build with a full tablet");
+            helper.assertTrue(before == 500_000, "tablet did not start full");
+            helper.assertTrue(ManaDisplay.barWidth(gadget, player) == 13, "full tablet did not fill the mana bar");
             int spent = before - mana(tablet);
             helper.assertTrue(spent == cost, "tablet spent " + spent + " mana, expected " + cost);
             helper.assertTrue(fe(gadget).getEnergyStored() == 0, "gadget FE changed");
@@ -161,6 +170,40 @@ public final class GadgetTests {
         helper.succeed();
     }
 
+    @GameTest(template = "arena", batch = "partialBalances")
+    public static void partialBalancesCannotQueueWork(GameTestHelper helper) {
+        try {
+            ManaGadgetsConfig.forceMode(Mode.MANA_FIRST);
+            ServerPlayer player = survivalPlayer(helper);
+            ItemStack gadget = gadget();
+            int cost = BuildingUtils.getEnergyCost(gadget);
+            ItemStack tablet = new ItemStack(item("botania", "mana_tablet"));
+            addMana(tablet, cost - 1);
+            player.getInventory().setItem(1, tablet);
+            fe(gadget).receiveEnergy(1, false);
+            helper.assertFalse(build(helper, player, gadget), "unpaid block reached the Building Gadgets queue");
+            helper.assertTrue(mana(tablet) == cost - 1 && fe(gadget).getEnergyStored() == 1,
+                    "rejected build debited a partial balance");
+
+            // Also exercise the queue boundary when affordability changes before the actual debit.
+            UUID attempt = UUID.randomUUID();
+            dev.oculifelis.managadgets.GadgetUser.push(player);
+            try {
+                BuildingUtils.useEnergy(gadget);
+                ServerTickHandler.addToMap(attempt, new StatePos(Blocks.STONE.defaultBlockState(), BlockPos.ZERO),
+                        helper.getLevel(), (byte) 0, player, false, false, gadget,
+                        com.direwolf20.buildinggadgets2.common.events.ServerBuildList.BuildType.BUILD, false, BlockPos.ZERO);
+                helper.assertFalse(ServerTickHandler.buildMap.containsKey(attempt), "a failed debit reached the queue");
+            } finally {
+                ServerTickHandler.buildMap.remove(attempt);
+                dev.oculifelis.managadgets.GadgetUser.pop();
+            }
+        } finally {
+            ManaGadgetsConfig.forceMode(null);
+        }
+        helper.succeed();
+    }
+
     /** Mana-only gadgets refuse FE from chargers; FE-only gadgets take it. */
     @GameTest(template = "arena", batch = "chargingFollowsMode")
     public static void chargingFollowsMode(GameTestHelper helper) {
@@ -178,6 +221,36 @@ public final class GadgetTests {
     }
 
     static final String[] GADGETS = {"gadget_building", "gadget_exchanging", "gadget_copy_paste", "gadget_cut_paste", "gadget_destruction"};
+
+    @GameTest(template = "arena", batch = "altarInputs")
+    public static void altarRequiresTheCorrectRune(GameTestHelper helper) {
+        String[] runes = {"earth", "water", "air", "mana", "fire"};
+        for (int i = 0; i < GADGETS.length; i++) {
+            String id = GADGETS[i];
+            var recipe = helper.getLevel().getRecipeManager().byKey(
+                    ResourceLocation.fromNamespaceAndPath("buildinggadgets2", id)).orElseThrow().value();
+            var rune = item("botania", (revived() ? "rune_" : "rune_of_") + runes[i]);
+            helper.assertFalse(rune == Items.AIR, id + " expected rune missing");
+            List<ItemStack> inputs = new ArrayList<>();
+            for (var ingredient : recipe.getIngredients()) {
+                if (!ingredient.test(new ItemStack(rune))) inputs.add(ingredient.getItems()[0].copyWithCount(1));
+            }
+            helper.assertTrue(inputs.size() == 10, id + " should have ten non-rune ingredients");
+            helper.assertFalse(matches(recipe, inputs, helper), id + " matches without a rune");
+            inputs.add(new ItemStack(rune));
+            helper.assertTrue(matches(recipe, inputs, helper), id + " refuses its intended rune");
+            helper.assertTrue(recipe.getResultItem(helper.getLevel().registryAccess()).is(item("buildinggadgets2", id)),
+                    id + " produces the wrong gadget");
+        }
+        helper.succeed();
+    }
+
+    private static boolean matches(net.minecraft.world.item.crafting.Recipe<?> recipe, List<ItemStack> inputs,
+                                   GameTestHelper helper) {
+        var stacks = inputs.toArray(ItemStack[]::new);
+        return revived() ? RevivedChecks.matches(recipe, stacks, helper.getLevel())
+                : SnapshotChecks.matches(recipe, stacks, helper.getLevel());
+    }
 
     /** Every gadget is made on the runic altar, and no crafting-table recipe for one is left. */
     @GameTest(template = "arena", batch = "gadgetsUseRunicAltar")

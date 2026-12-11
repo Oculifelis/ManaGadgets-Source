@@ -4,7 +4,6 @@ import com.direwolf20.buildinggadgets2.util.BuildingUtils;
 import com.direwolf20.buildinggadgets2.util.datatypes.StatePos;
 import com.mojang.logging.LogUtils;
 import dev.oculifelis.managadgets.ManaDisplay;
-import dev.oculifelis.managadgets.Platform;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -22,7 +21,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
-import vazkii.botania.api.mana.ManaItem;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -108,15 +106,14 @@ public final class ClientCheck {
                     p.getInventory().setItem(0, gadget);
                     p.getInventory().selected = 0;
                     ItemStack tablet = new ItemStack(item("botania", "mana_tablet"));
-                    ManaItem mana = Platform.manaItem(tablet);
-                    mana.addMana(mana.getMaxMana());
+                    GadgetTests.addMana(tablet, 500_000);
                     p.getInventory().setItem(1, tablet);
                     p.getInventory().setItem(2, new ItemStack(Items.STONE, 16));
                     first = p.blockPosition().offset(3, 0, 0);
                     second = p.blockPosition().offset(3, 0, 2);
                     level.setBlockAndUpdate(first, Blocks.AIR.defaultBlockState());
                     level.setBlockAndUpdate(second, Blocks.AIR.defaultBlockState());
-                    manaBefore = Platform.manaItem(tablet).getMana();
+                    manaBefore = GadgetTests.mana(tablet);
                     cost = BuildingUtils.getEnergyCost(gadget);
                     check(!p.isCreative(), "player is survival");
                     build(level, p, first);
@@ -132,7 +129,7 @@ public final class ClientCheck {
                 }
                 case 140 -> onServer(mc, (level, p) -> {
                     check(level.getBlockState(first).is(Blocks.STONE), "gadget built a block with mana at " + first);
-                    int spent = manaBefore - Platform.manaItem(tablet(p)).getMana();
+                    int spent = manaBefore - GadgetTests.mana(tablet(p));
                     check(spent == cost, "tablet paid " + spent + " mana for a " + cost + " FE build");
                     p.getInventory().removeItem(tablet(p));
                     check(tablet(p).isEmpty(), "tablet removed");

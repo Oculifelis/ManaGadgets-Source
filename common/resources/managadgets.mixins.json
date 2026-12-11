@@ -6,6 +6,7 @@
   "mixins": [
     "BaseGadgetBarMixin",
     "BuildingUtilsMixin",
+    "ServerTickHandlerMixin",
     "EnergyChargeMixin",
     "GadgetCutPasteMixin",
     "GadgetExchangerMixin"

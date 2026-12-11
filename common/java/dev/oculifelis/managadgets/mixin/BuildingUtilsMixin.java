@@ -3,6 +3,8 @@ package dev.oculifelis.managadgets.mixin;
 import com.direwolf20.buildinggadgets2.util.BuildingUtils;
 import dev.oculifelis.managadgets.GadgetUser;
 import dev.oculifelis.managadgets.ManaPower;
+import dev.oculifelis.managadgets.Mode;
+import dev.oculifelis.managadgets.Platform;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
@@ -34,6 +36,9 @@ public abstract class BuildingUtilsMixin {
     @Inject(method = "useEnergy", at = @At("HEAD"), cancellable = true, remap = false)
     private static void managadgets$use(ItemStack gadget, CallbackInfo ci) {
         Player player = GadgetUser.current();
-        if (player != null && ManaPower.pay(gadget, player, BuildingUtils.getEnergyCost(gadget))) ci.cancel();
+        if (player != null && Platform.mode() != Mode.FE_ONLY) {
+            GadgetUser.recordPayment(ManaPower.pay(gadget, player, BuildingUtils.getEnergyCost(gadget)));
+            ci.cancel();
+        }
     }
 }
