@@ -9,7 +9,7 @@ if (!(mcTarget in ['1.20.1', '1.21.1'])) throw new GradleException("Unsupported 
 ext.classic = mcTarget == '1.20.1'
 def revived = !classic && providers.gradleProperty('botaniaRuntime').getOrElse('revived') == 'revived'
 def runRoot = classic || !revived ? "runs/${mcTarget}" : "runs/${mcTarget}/revived"
-if (!classic && project.hasProperty('releaseJar')) runRoot += "/release-${mod_version}"
+if (project.hasProperty('releaseJar')) runRoot += "/release-${mod_version}"
 def neoRunMods = fileTree("libs/${mcTarget}") {
     include 'buildinggadgets2-*.jar', 'curios-*.jar'
     if (revived) include 'revived/*.jar'
@@ -95,11 +95,22 @@ if (!classic) {
     }
 } else {
     legacyForge.addModdingDependenciesTo(sourceSets.gametest)
+    if (project.hasProperty('releaseJar')) {
+        def archive = file(project.property('releaseJar'))
+        if (!archive.isFile()) throw new GradleException("Release jar missing: ${archive}")
+        repositories { flatDir { dirs archive.parentFile } }
+        legacyForge.runs.gameTestServer.loadedMods = [legacyForge.mods.managadgets_test]
+        legacyForge.runs.client.loadedMods = [legacyForge.mods.managadgets_test]
+    }
 }
 
 dependencies {
     if (classic) {
         // SRG jars, remapped to dev names by legacyforge. On the runtime classpath so the dev runs load them.
+        if (project.hasProperty('releaseJar')) {
+            // LegacyForge remaps the distribution jar to the development runtime's names.
+            modRuntimeOnly "local:${file(project.property('releaseJar')).name - '.jar'}"
+        }
         modCompileOnly lib('buildinggadgets2-*.jar')
         modCompileOnly lib('Botania-*.jar')
         modRuntimeOnly lib('buildinggadgets2-*.jar')
