@@ -64,7 +64,7 @@ environment.with {
     runs {
         client {
             client()
-            gameDirectory = file("${runRoot}/client")
+            gameDirectory = file(project.findProperty('clientDir') ?: "${runRoot}/client")
             jvmArgument '-Xmx3G'
         }
         gameTestServer {
@@ -128,7 +128,7 @@ if (classic) {
     tasks.register('stageClientMods', Copy) {
         from neoRunMods.files
         if (project.hasProperty('releaseJar')) from file(project.property('releaseJar'))
-        into file("${runRoot}/client/mods")
+        into new File(file(project.findProperty('clientDir') ?: "${runRoot}/client"), 'mods')
     }
     tasks.matching { it.name == 'runGameTestServer' }.configureEach { dependsOn 'stageRunMods' }
     tasks.matching { it.name == 'runClient' }.configureEach { dependsOn 'stageClientMods' }
